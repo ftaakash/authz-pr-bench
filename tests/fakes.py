@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import copy
 from typing import Any
 
 
@@ -97,3 +98,53 @@ def billing_routes() -> dict[str, Any]:
         ],
         f"/repos/acme/billing/commits/{neg['sha']}": neg,
     }
+
+
+def text_response(payload: dict[str, Any], in_tok: int = 1000, out_tok: int = 100) -> dict[str, Any]:
+    import json
+
+    return {
+        "content": [{"type": "text", "text": json.dumps(payload)}],
+        "stop_reason": "end_turn",
+        "usage": {"input_tokens": in_tok, "output_tokens": out_tok},
+    }
+
+
+def tool_response(name: str, args: dict[str, Any], n: int = 0) -> dict[str, Any]:
+    return {
+        "content": [{"type": "tool_use", "id": f"toolu_{n}", "name": name, "input": args}],
+        "stop_reason": "tool_use",
+        "usage": {"input_tokens": 500, "output_tokens": 20},
+    }
+
+
+FLAG = {
+    "flag": True,
+    "cwe": "CWE-639",
+    "confidence": 0.9,
+    "evidence": [
+        {"file": "billing/views.py", "line": 11, "code": "invoice = Invoice.objects.get(pk=invoice_id)"}
+    ],
+    "explanation": "The owner check was removed, so any user can read any invoice.",
+    "suggested_test": "def test_other_user_cannot_read_invoice(client): ...",
+}
+NO_FLAG = {
+    "flag": False,
+    "cwe": "none",
+    "confidence": 0.1,
+    "evidence": [],
+    "explanation": "Logging import only.",
+    "suggested_test": "",
+}
+
+
+class ScriptedLLM:
+    """Returns responses produced by `script(request)`; records every request."""
+
+    def __init__(self, script: Any) -> None:
+        self.script = script
+        self.requests: list[dict[str, Any]] = []
+
+    def create(self, request: dict[str, Any]) -> dict[str, Any]:
+        self.requests.append(copy.deepcopy(request))
+        return dict(self.script(request))

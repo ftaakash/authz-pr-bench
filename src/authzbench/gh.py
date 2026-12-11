@@ -1,11 +1,13 @@
 """Minimal read-only GitHub REST client with an on-disk response cache.
 
-Only GET requests. Third-party code is fetched as text and never executed.
+GET requests for reading; one POST helper for the Action's PR comment. Third-party code is
+fetched as text and never executed.
 """
 
 from __future__ import annotations
 
 import hashlib
+import http.client
 import json
 import os
 import re
@@ -72,8 +74,8 @@ class GitHub:
             req.add_header("Content-Type", "application/json")
         if self.token:
             req.add_header("Authorization", f"Bearer {self.token}")
-        self.requests_made += 1
-        for attempt in range(3):
+        for attempt in range(4):
+            self.requests_made += 1
             try:
                 with urllib.request.urlopen(req, timeout=self.timeout) as resp:  # noqa: S310
                     raw = resp.read().decode("utf-8", "replace")
@@ -81,35 +83,50 @@ class GitHub:
                     parsed = json.loads(raw) if "json" in ctype and raw else raw
                     return resp.status, parsed, dict(resp.headers)
             except urllib.error.HTTPError as e:
-                if e.code in (403, 429) and e.headers.get("Retry-After") and attempt < 2:
-                    time.sleep(min(60, int(e.headers["Retry-After"])))
+                retry_after = e.headers.get("Retry-After")
+                if e.code in (403, 429) and retry_after and attempt < 3:
+                    time.sleep(min(60, int(retry_after)))
                     continue
-                if e.code >= 500 and attempt < 2:
+                if e.code >= 500 and attempt < 3:
                     time.sleep(2 * (attempt + 1))
                     continue
                 return e.code, None, dict(e.headers)
+            except (http.client.HTTPException, TimeoutError, ConnectionError, urllib.error.URLError):
+                if attempt < 3:
+                    time.sleep(3 * (attempt + 1))
+                    continue
         return 599, None, {}
 
-    def get(self, path: str) -> Any:
-        """GET one resource; None on 404/422/etc. Successful bodies (and 404s) are cached."""
+    def _cached(self, path: str) -> tuple[int, Any, str | None]:
+        """GET with cache; returns (status, body, next-page URL from the Link header)."""
         cp = self._cache_path("GET " + path)
         if cp is not None and cp.exists():
-            return json.loads(cp.read_text(encoding="utf-8"))["body"]
-        status, body, _ = self.request("GET", path)
+            rec = json.loads(cp.read_text(encoding="utf-8"))
+            return int(rec["status"]), rec["body"], rec.get("next")
+        status, body, headers = self.request("GET", path)
+        link = {k.lower(): v for k, v in headers.items()}.get("link", "")
+        m = re.search(r'<([^>]+)>;\s*rel="next"', link)
+        nxt = m.group(1) if m else None
         result = body if 200 <= status < 300 else None
         if cp is not None and (200 <= status < 300 or status in (404, 409, 410, 422)):
             cp.parent.mkdir(parents=True, exist_ok=True)
-            cp.write_text(json.dumps({"path": path, "status": status, "body": result}), encoding="utf-8")
-        return result
+            rec = {"path": path, "status": status, "body": result, "next": nxt}
+            cp.write_text(json.dumps(rec), encoding="utf-8")
+        return status, result, nxt
 
-    def paginate(self, path: str, max_pages: int = 30) -> list[Any]:
+    def get(self, path: str) -> Any:
+        """GET one resource; None on 404/422/etc. Successful bodies (and 404s) are cached."""
+        return self._cached(path)[1]
+
+    def paginate(self, path: str, max_pages: int = 50) -> list[Any]:
+        """Follow the Link rel="next" header (works for both page and cursor pagination)."""
         out: list[Any] = []
-        sep = "&" if "?" in path else "?"
-        for page in range(1, max_pages + 1):
-            got = self.get(f"{path}{sep}page={page}")
-            if not got:
+        url: str | None = path
+        for _ in range(max_pages):
+            if url is None:
                 break
-            out.extend(got)
-            if len(got) < 100 and re.search(r"per_page=100", path):
+            _, body, url = self._cached(url)
+            if not body:
                 break
+            out.extend(body)
         return out
