@@ -84,6 +84,18 @@ def verdicts_from_results(
     return out
 
 
+def prefetch(cases: list[Case], gh: GitHubLike, workers: int = 8) -> int:
+    """Fetch every head-side file in parallel so `collect` reads from the cache."""
+    from concurrent.futures import ThreadPoolExecutor
+
+    paths = [
+        f"/repos/{c.repo}/contents/{path}?ref={c.head_sha}" for c in cases for path in head_hunks(c.diff)
+    ]
+    with ThreadPoolExecutor(workers) as pool:
+        list(pool.map(gh.get, paths))
+    return len(paths)
+
+
 def collect(cases: list[Case], gh: GitHubLike) -> tuple[bytes, dict[str, dict[str, list[tuple[int, int]]]]]:
     buf = io.BytesIO()
     hunks: dict[str, dict[str, list[tuple[int, int]]]] = {}

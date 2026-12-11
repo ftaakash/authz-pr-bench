@@ -13,6 +13,7 @@ import os
 import re
 import shutil
 import subprocess
+import threading
 import time
 import urllib.error
 import urllib.request
@@ -68,7 +69,7 @@ class GitHub:
         data = json.dumps(body).encode() if body is not None else None
         req = urllib.request.Request(url, data=data, method=method)  # noqa: S310 (scheme checked above)
         req.add_header("Accept", accept)
-        req.add_header("User-Agent", "authz-pr-review-bench")
+        req.add_header("User-Agent", "authz-pr-bench")
         req.add_header("X-GitHub-Api-Version", "2022-11-28")
         if data is not None:
             req.add_header("Content-Type", "application/json")
@@ -111,7 +112,9 @@ class GitHub:
         if cp is not None and (200 <= status < 300 or status in (404, 409, 410, 422)):
             cp.parent.mkdir(parents=True, exist_ok=True)
             rec = {"path": path, "status": status, "body": result, "next": nxt}
-            cp.write_text(json.dumps(rec), encoding="utf-8")
+            tmp = cp.with_suffix(f".{os.getpid()}.{threading.get_ident()}.tmp")
+            tmp.write_text(json.dumps(rec), encoding="utf-8")
+            os.replace(tmp, cp)  # atomic: concurrent readers never see a partial file
         return status, result, nxt
 
     def get(self, path: str) -> Any:

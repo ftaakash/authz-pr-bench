@@ -43,6 +43,7 @@ def cmd_eval(args: argparse.Namespace) -> int:
     if args.reviewer.startswith("semgrep"):
         from . import semgrep
 
+        print(f"fetched {semgrep.prefetch(cases, gh)} head-side files", flush=True)
         tar_bytes, hunks = semgrep.collect(cases, gh)
         results, elapsed, version = semgrep.run_semgrep(tar_bytes)
         for variant in ("semgrep-any", "semgrep-authz"):
