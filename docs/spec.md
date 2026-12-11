@@ -1,4 +1,4 @@
-# authz-pr-review-bench · v1 spec (frozen 2026-12-11)
+# authz-pr-bench · v1 spec (frozen 2026-12-11)
 
 Can an AI reviewer catch a pull request that removes or omits an authorization check? This project builds a benchmark from real GitHub security advisories and measures three reviewers on it.
 

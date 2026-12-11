@@ -12,7 +12,7 @@ from .diffs import build_diff, source_files
 from .gh import GitHub
 from .reviewers import Reviewer, Verdict
 
-MARK = "<!-- authz-pr-review-bench -->"
+MARK = "<!-- authz-pr-bench -->"
 
 
 def _clean(text: str) -> str:
@@ -46,7 +46,7 @@ def render_comment(v: Verdict, threshold: float) -> str:
         lines += ["", "**Suggested failing test**", "", _fence(_clean(v.suggested_test))]
     lines += [
         "",
-        f"<sub>authz-pr-review-bench · {v.steps} tool steps · ${v.cost_usd:.4f} · "
+        f"<sub>authz-pr-bench · {v.steps} tool steps · ${v.cost_usd:.4f} · "
         "an automated reviewer can be wrong; check before acting.</sub>",
     ]
     return "\n".join(lines)

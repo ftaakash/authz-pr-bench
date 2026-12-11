@@ -25,7 +25,7 @@ runs:
     - uses: actions/setup-python@v5
       with:
         python-version: "3.12"
-    - name: Install authz-pr-review-bench
+    - name: Install authz-pr-bench
       shell: bash
       run: python -m pip install --quiet "${{ github.action_path }}"
     - name: Review the pull request

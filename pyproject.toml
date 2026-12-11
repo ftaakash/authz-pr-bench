@@ -3,7 +3,7 @@ requires = ["hatchling"]
 build-backend = "hatchling.build"
 
 [project]
-name = "authz-pr-review-bench"
+name = "authz-pr-bench"
 version = "0.1.0"
 description = "Benchmark and GitHub Action for catching missing authorization checks in pull requests, built from real GitHub security advisories"
 readme = "README.md"
