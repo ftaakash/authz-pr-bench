@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.1.0 (unreleased)
+## 0.1.0 (2026-12-12)
 
 - Dataset builder: 277 advisory pairs (reversed fix vs size-matched clean commit) from the GitHub Advisory Database.
 - Reviewers: Semgrep OSS in Docker, one-shot Claude, Claude agent with read-only repository tools.
