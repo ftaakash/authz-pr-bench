@@ -19,7 +19,7 @@ How cases are made:
 
 Known limitations, stated plainly:
 - Labels come from the advisories and were not all checked by hand. 12 of 12 sampled positives were confirmed by reading the diff during the feasibility spike; negatives were not audited and may contain real bugs.
-- Positives are larger than negatives (median 41 vs 24 changed source lines in the first build), so diff size carries some signal.
+- Positives are larger than negatives (median 41 vs 25 changed source lines), so diff size carries some signal.
 - A reversed fix also removes the comments the fix added, which can hint at the answer.
 - 383 of 1,031 advisories have no fix link at all, so the dataset over-represents projects that link their fixes.
 
