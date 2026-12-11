@@ -8,7 +8,7 @@ import sys
 from dataclasses import asdict
 from pathlib import Path
 
-from . import dataset
+from . import dataset, evaluate
 from .gh import GitHub, find_token
 
 
@@ -26,6 +26,76 @@ def cmd_build(args: argparse.Namespace) -> int:
     return 0
 
 
+def _select(cases: list[dataset.Case], pairs: int | None, seed: int) -> list[dataset.Case]:
+    if not pairs:
+        return cases
+    import random
+
+    ids = sorted({c.pair_id for c in cases})
+    keep = set(random.Random(seed).sample(ids, min(pairs, len(ids))))  # noqa: S311
+    return [c for c in cases if c.pair_id in keep]
+
+
+def cmd_eval(args: argparse.Namespace) -> int:
+    cases = _select(dataset.load_cases(Path(args.data)), args.pairs, args.seed)
+    run = Path(args.run)
+    gh = _gh(args)
+    if args.reviewer.startswith("semgrep"):
+        from . import semgrep
+
+        tar_bytes, hunks = semgrep.collect(cases, gh)
+        results, elapsed, version = semgrep.run_semgrep(tar_bytes)
+        for variant in ("semgrep-any", "semgrep-authz"):
+            verdicts = semgrep.verdicts_from_results(results, hunks, authz_only=variant == "semgrep-authz")
+            preds = []
+            for idx, case in enumerate(cases):
+                v = verdicts[f"c{idx}"]
+                v.latency_s = elapsed / max(1, len(cases))  # one batched scan, amortized per PR
+                preds.append(evaluate.prediction(case, variant, v))
+            evaluate.save_predictions(preds, run, variant)
+        print(f"semgrep {version}: {len(results)} findings over {len(cases)} cases in {elapsed:.0f}s")
+        return 0
+    from .llm import AnthropicClient, CachedLLM
+    from .repo import RepoSnapshot
+    from .reviewers import AgentReviewer, OneShotReviewer, Reviewer
+
+    llm = CachedLLM(None if args.cache_only else AnthropicClient(), Path(args.cache) / "llm", args.cache_only)
+    reviewer: Reviewer
+    if args.reviewer == "oneshot":
+        reviewer = OneShotReviewer(args.model, llm, effort=args.effort)
+    else:
+        reviewer = AgentReviewer(
+            args.model,
+            llm,
+            lambda repo, sha: RepoSnapshot(gh, repo, sha),
+            max_steps=args.max_steps,
+            effort=args.effort,
+        )
+    spent = 0.0
+
+    def progress(i: int, n: int, p: evaluate.Pred) -> None:
+        nonlocal spent
+        spent += float(p["verdict"]["cost_usd"])
+        v = p["verdict"]
+        print(
+            f"[{i}/{n}] {p['case_id']} label={p['label']} flag={v['flag']} {v['status']} ${spent:.3f}",
+            flush=True,
+        )
+        if spent > args.budget:
+            raise SystemExit(f"budget ${args.budget} reached; re-run to resume")
+
+    evaluate.run_reviewer(cases, reviewer, run, progress)
+    return 0
+
+
+def cmd_report(args: argparse.Namespace) -> int:
+    text = evaluate.render_report(Path(args.run), seed=args.seed)
+    if args.out:
+        Path(args.out).write_text(text, encoding="utf-8")
+    print(text)
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="authzbench", description=__doc__)
     p.add_argument("--cache", default=".cache", help="cache directory (default .cache)")
@@ -34,6 +104,23 @@ def build_parser() -> argparse.ArgumentParser:
     b.add_argument("--out", default="data")
     b.add_argument("--per-repo-cap", type=int, default=20)
     b.set_defaults(func=cmd_build)
+    e = sub.add_parser("eval", help="run one reviewer over the dataset (resumable)")
+    e.add_argument("--data", default="data/authzbench.jsonl")
+    e.add_argument("--run", required=True, help="results directory")
+    e.add_argument("--reviewer", choices=["oneshot", "agent", "semgrep"], required=True)
+    e.add_argument("--model", default="claude-haiku-5-5")
+    e.add_argument("--effort", default="medium")
+    e.add_argument("--max-steps", type=int, default=6)
+    e.add_argument("--pairs", type=int, default=None, help="evaluate a seeded sample of N advisory pairs")
+    e.add_argument("--seed", type=int, default=0)
+    e.add_argument("--budget", type=float, default=10.0, help="stop when this run spends more (USD)")
+    e.add_argument("--cache-only", action="store_true", help="never call the API; fail on a cache miss")
+    e.set_defaults(func=cmd_eval)
+    r = sub.add_parser("report", help="metrics table from saved predictions (no network, no key)")
+    r.add_argument("run")
+    r.add_argument("--seed", type=int, default=0)
+    r.add_argument("--out", default=None)
+    r.set_defaults(func=cmd_report)
     return p
 
 
