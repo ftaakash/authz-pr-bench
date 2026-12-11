@@ -96,6 +96,12 @@ def cmd_report(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_review_pr(args: argparse.Namespace) -> int:
+    from .action import main_from_env
+
+    return main_from_env(args.reviewer, args.model, args.threshold, args.max_steps, Path(args.cache))
+
+
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="authzbench", description=__doc__)
     p.add_argument("--cache", default=".cache", help="cache directory (default .cache)")
@@ -121,6 +127,12 @@ def build_parser() -> argparse.ArgumentParser:
     r.add_argument("--seed", type=int, default=0)
     r.add_argument("--out", default=None)
     r.set_defaults(func=cmd_report)
+    a = sub.add_parser("review-pr", help="review the PR of a GitHub Actions pull_request event and comment")
+    a.add_argument("--reviewer", choices=["oneshot", "agent"], default="oneshot")
+    a.add_argument("--model", default="claude-haiku-5-5")
+    a.add_argument("--threshold", type=float, default=0.7)
+    a.add_argument("--max-steps", type=int, default=6)
+    a.set_defaults(func=cmd_review_pr)
     return p
 
 
