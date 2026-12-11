@@ -125,10 +125,10 @@ def load_run(run_dir: Path) -> dict[str, list[Pred]]:
 
 def _cell(preds: list[Pred], key: str, seed: int) -> str:
     if not preds:
-        return "–"
+        return "-"
     v = metrics(preds)[key]
     lo, hi = bootstrap_ci(preds, key, seed=seed)
-    return f"{v:.2f} [{lo:.2f}–{hi:.2f}]"
+    return f"{v:.2f} [{lo:.2f}, {hi:.2f}]"
 
 
 def _cwe_is(cwe: str) -> Callable[[Pred], bool]:
