@@ -96,6 +96,7 @@ def test_more_test_file_shapes_are_not_source() -> None:
         "vitest.config.ts",
         "apps/admin/vitest.acceptance.config.ts",
         "pkg/conftest.py",
+        "packages/better-auth/vitest.config.adapters.ts",
     ]:
         assert not is_source(path), path
     assert is_source("jupyter_server/kernelspecs/handlers.py")
@@ -117,3 +118,10 @@ def test_advisory_ids_in_the_diff_drop_the_case() -> None:
         BuildConfig(),
     )
     assert cases == [] and report.dropped == {"advisory_id_in_diff": 1}
+
+
+def test_advisory_id_split_across_lines_is_detected() -> None:
+    from authzbench.diffs import ADVISORY_ID_RE
+
+    assert ADVISORY_ID_RE.search("// a past regression, GHSA-wr5r-wqp2-")
+    assert not ADVISORY_ID_RE.search("const ghsa = 1")

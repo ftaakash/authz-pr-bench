@@ -11,10 +11,10 @@ _TEST_RE = re.compile(
     r"(^|/)(tests?|__tests__|spec|specs|e2e|fixtures?|__mocks__|test[-_]utils?|testing|testdata)/"
     r"|(^|/)(tests?|testing|conftest)\.py$"
     r"|(_test|\.test|\.spec|test_|-test-harness|\.test-harness)[^/]*$"
-    r"|(^|/)(vitest|jest|playwright|karma)[^/]*\.config\.[cm]?[jt]s$",
+    r"|(^|/)(vitest|jest|playwright|karma)[^/]*\.config[^/]*\.[cm]?[jt]s$",
     re.I,
 )
-ADVISORY_ID_RE = re.compile(r"GHSA-[0-9a-z]{4}-[0-9a-z]{4}-[0-9a-z]{4}|CVE-\d{4}-\d{4,}", re.I)
+ADVISORY_ID_RE = re.compile(r"GHSA-[0-9a-z]{4}-|CVE-\d{4}-\d{4,}", re.I)
 _HUNK_RE = re.compile(r"^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@(.*)$")
 AUTHZ_RE = re.compile(
     r"permission|authori[sz]|forbidden|403|401|owner|tenant|role|admin|is_staff|superuser|"
