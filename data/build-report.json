@@ -1,0 +1,29 @@
+{
+  "advisories": 1031,
+  "positives": 278,
+  "negatives": 278,
+  "dropped": {
+    "advisory_id_in_diff": 11,
+    "link_unfetchable": 5,
+    "merge_commit": 26,
+    "no_authz_line_added": 111,
+    "no_link": 383,
+    "no_negative": 22,
+    "no_source_change": 17,
+    "patch_omitted": 11,
+    "repo_cap": 120,
+    "too_large": 47
+  },
+  "by_cwe": {
+    "CWE-285": 21,
+    "CWE-639": 73,
+    "CWE-862": 87,
+    "CWE-863": 97
+  },
+  "by_ecosystem": {
+    "npm": 128,
+    "pip": 150
+  },
+  "post_cutoff_positives": 126,
+  "repos": 112
+}
