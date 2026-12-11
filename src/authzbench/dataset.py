@@ -15,7 +15,7 @@ from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any
 
-from .diffs import AUTHZ_RE, added_lines, build_diff, changed_lines, source_files
+from .diffs import ADVISORY_ID_RE, AUTHZ_RE, added_lines, build_diff, changed_lines, source_files
 from .gh import GitHubLike
 
 TARGET_CWES = ("CWE-639", "CWE-862", "CWE-863", "CWE-285")
@@ -166,6 +166,8 @@ def _negative(
         if not full:
             continue
         src = source_files(full.get("files") or [])
+        if any(ADVISORY_ID_RE.search(f.get("patch", "")) for f in src):
+            continue
         if _check_size(src, cfg) == "ok":
             found.append((full, src))
     if not found:
@@ -194,6 +196,9 @@ def build_cases(
             continue
         if not any(AUTHZ_RE.search(ln) for ln in added_lines(src)):
             dropped["no_authz_line_added"] += 1
+            continue
+        if any(ADVISORY_ID_RE.search(f.get("patch", "")) for f in src):
+            dropped["advisory_id_in_diff"] += 1
             continue
         if per_repo[repo] >= cfg.per_repo_cap:
             dropped["repo_cap"] += 1

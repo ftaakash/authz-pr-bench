@@ -83,3 +83,37 @@ def test_oversized_fix_and_repo_cap_are_counted() -> None:
     cases, report = build_cases(advs, gh, BuildConfig(per_repo_cap=1))
     assert report.positives == 1
     assert report.dropped == {"repo_cap": 1, "too_large": 1}
+
+
+def test_more_test_file_shapes_are_not_source() -> None:
+    from authzbench.diffs import is_source
+
+    for path in [
+        "weblate/api/tests.py",
+        "libs/x/test_utils/_e2e.py",
+        "src/test-utils/ports.ts",
+        "ag2/testing.py",
+        "vitest.config.ts",
+        "apps/admin/vitest.acceptance.config.ts",
+        "pkg/conftest.py",
+    ]:
+        assert not is_source(path), path
+    assert is_source("jupyter_server/kernelspecs/handlers.py")
+    assert is_source("packages/api-spec/src/dashboard/index.ts")
+
+
+def test_advisory_ids_in_the_diff_drop_the_case() -> None:
+    routes = billing_routes()
+    fix = dict(routes["/repos/acme/billing/commits/f1a0000000"])
+    f0 = dict(fix["files"][0])
+    f0["patch"] = f0["patch"].replace(
+        "raise PermissionDenied", "raise PermissionDenied  # GHSA-aaaa-bbbb-cccc"
+    )
+    fix["files"] = [f0]
+    routes["/repos/acme/billing/commits/f1a0000000"] = fix
+    cases, report = build_cases(
+        [advisory("GHSA-aaaa-bbbb-cccc", ["https://github.com/acme/billing/commit/f1a0000000"])],
+        FakeGitHub(routes),
+        BuildConfig(),
+    )
+    assert cases == [] and report.dropped == {"advisory_id_in_diff": 1}
