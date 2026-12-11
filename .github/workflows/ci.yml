@@ -32,5 +32,5 @@ jobs:
       - name: Tests
         run: python -m pytest
       - name: Report from committed predictions (no key, no network)
-        if: hashFiles('results/latest/predictions.jsonl') != ''
+        if: hashFiles('results/latest/*.jsonl') != ''
         run: python -m authzbench.cli report results/latest
