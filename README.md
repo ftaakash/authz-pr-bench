@@ -1,3 +1,237 @@
-# authz-pr-review-bench
+<h1 align="center">authz-pr-bench</h1>
 
-Work in progress.
+<p align="center">
+  <strong>Can an AI reviewer catch a pull request that removes an authorization check?<br>
+  Measured on 277 real GitHub security advisories.</strong>
+</p>
+
+<p align="center">
+  <a href="https://github.com/ftaakash/authz-pr-bench/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/ftaakash/authz-pr-bench/actions/workflows/ci.yml/badge.svg"></a>
+  <img alt="Python 3.12+" src="https://img.shields.io/badge/python-3.12%2B-blue">
+  <img alt="Dataset: 277 pairs" src="https://img.shields.io/badge/dataset-277%20advisory%20pairs-8a2be2">
+  <a href="LICENSE"><img alt="Licence: MIT" src="https://img.shields.io/badge/licence-MIT-blue"></a>
+</p>
+
+<p align="center">
+  <a href="#results">Results</a> ·
+  <a href="#quick-start">Quick start</a> ·
+  <a href="#the-dataset">Dataset</a> ·
+  <a href="#reviewers">Reviewers</a> ·
+  <a href="#github-action">GitHub Action</a> ·
+  <a href="#how-it-works">How it works</a> ·
+  <a href="#limits">Limits</a> ·
+  <a href="#related-work">Related work</a> ·
+  <a href="#roadmap">Roadmap</a>
+</p>
+
+Broken access control is the bug class that static rules catch worst, because the bug is the **absence** of a
+check. **authz-pr-bench** turns real GitHub security advisories into pull requests that *remove* the check the fix
+added, mixes them with clean commits from the same repositories, and measures how well reviewers find them:
+precision, recall and F1 per CWE with bootstrap confidence intervals, cost and latency per PR, and a split by
+advisory date to separate catching bugs from remembering them.
+
+It also ships the reviewer as a **GitHub Action** that comments on a PR with the evidence lines and a suggested
+failing test.
+
+> [!NOTE]
+> **v0.1, early results.** The Semgrep baseline is measured on the full dataset. The LLM reviewers are built and
+> tested against fakes; their benchmark rows are added once they have been run (see [Results](#results)).
+
+## Why this exists
+
+- Code-review interview rounds now plant missing-auth bugs on purpose ([HN discussion, 48 points](https://news.ycombinator.com/item?id=49768826)),
+  and the top signal interviewers look for when AI is allowed is catching and fixing AI mistakes
+  ([CoderPad State of Tech Hiring 2026](https://coderpad.io/survey-reports/coderpad-state-of-tech-hiring-2026/)).
+- More than 40% of pull requests were started by an AI agent in September 2026
+  ([GitHub Octoverse 2026](https://blog.github.com/news-insights/octoverse/octoverse-commits-pushes-reach-new-highs-in-2026-as-developers-build-with-agents/)).
+- AI PR reviewers publish no authorization-specific precision or recall. This project measures it.
+
+## Results
+
+<!-- RESULTS:START -->
+<!-- RESULTS:END -->
+
+## Quick start
+
+Python 3.12 or newer. No account and no API key needed to reproduce the table above.
+
+```console
+git clone https://github.com/ftaakash/authz-pr-bench
+cd authz-pr-bench
+python -m venv .venv
+.venv/bin/python -m pip install -e .          # Windows: .venv\Scripts\python -m pip install -e .
+.venv/bin/authzbench report results/latest    # Windows: .venv\Scripts\authzbench report results/latest
+```
+
+`report` recomputes every number, including the bootstrap intervals, from the per-case predictions committed in
+[`results/latest/`](results/latest). Same seed, same output.
+
+<details>
+<summary>Re-run the benchmark yourself</summary>
+
+```console
+# 1. Rebuild the dataset from the GitHub Advisory Database (uses `gh auth token` or GITHUB_TOKEN; ~2,500 requests, cached)
+authzbench build
+
+# 2. Semgrep OSS baseline, inside Docker (files are streamed in on stdin, no folder is mounted)
+authzbench eval --reviewer semgrep --run results/mine
+
+# 3. LLM reviewers (needs ANTHROPIC_API_KEY or an `ant auth login` profile; every response is cached on disk)
+authzbench eval --reviewer oneshot --model claude-haiku-5-5 --run results/mine --budget 5
+authzbench eval --reviewer agent   --model claude-haiku-5-5 --run results/mine --budget 10
+
+# 4. The table
+authzbench report results/mine
+```
+
+`eval` is resumable and stops when `--budget` (USD) is reached. `--pairs N` evaluates a seeded sample.
+
+</details>
+
+## The dataset
+
+[`data/authzbench.jsonl`](data/authzbench.jsonl): **277 positive and 277 negative pull requests from 112
+repositories**, built from the 1,031 reviewed advisories tagged CWE-639, 862, 863 or 285 in the pip and npm
+ecosystems (GitHub Advisory Database, 2026-12-11).
+
+| | Pairs |
+|---|---:|
+| CWE-862 Missing authorization | 87 |
+| CWE-863 Incorrect authorization | 97 |
+| CWE-639 Authorization bypass through user-controlled key (IDOR) | 72 |
+| CWE-285 Improper authorization | 21 |
+| Published **after** the models' training cutoff (2026-07-01 or later) | 126 |
+| pip / npm | 150 / 127 |
+
+- **Positive:** the advisory's fix commit, **reversed**: the PR that would introduce the bug. Only non-test
+  Python/JS/TS source files are kept, so a test added by the fix cannot give the answer away.
+- **Negative:** a clean commit from the same repository, taken from the history just before the fix and matched
+  in size.
+- **Dropped, and counted:** no fix link (383), more than 20 from one repository (120), fix adds no
+  authorization-looking line (111), larger than 15 files or 400 lines (47), merge commit (26), no clean negative
+  found (22), no source file changed (17), advisory id visible in the diff (12), patch too large for the API (11),
+  link not fetchable (5). See [`data/build-report.json`](data/build-report.json) and [`data/README.md`](data/README.md).
+
+A feasibility check came first: on 32 random advisories, 11 gave a usable fix diff plus a clean negative, and
+all 12 fixes that passed the automatic filter were confirmed by reading them.
+
+## Reviewers
+
+| Reviewer | What it sees | Notes |
+|---|---|---|
+| `semgrep-authz` | PR head files | Semgrep OSS 1.188.0 (`p/default` + `p/owasp-top-ten`); flags a finding tagged with an access-control CWE or OWASP A01 that overlaps a changed hunk |
+| `semgrep-any` | PR head files | same scan, any rule |
+| `oneshot` | the diff | one Claude call, structured JSON verdict |
+| `agent` | the diff + the repository | Claude with read-only tools `read_file`, `list_dir`, `grep` over the repo at the PR head, fetched through the GitHub API, under a step and token budget |
+
+Every reviewer returns the same verdict: flag, CWE, confidence, evidence lines, explanation, suggested failing
+test, tokens, cost and latency.
+
+## GitHub Action
+
+```yaml
+# .github/workflows/authz-review.yml
+name: authz review
+on: pull_request
+permissions:
+  contents: read
+  pull-requests: write
+jobs:
+  review:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: ftaakash/authz-pr-bench@v0.1.0
+        with:
+          anthropic-api-key: ${{ secrets.ANTHROPIC_API_KEY }}
+          reviewer: oneshot          # or: agent
+          model: claude-haiku-5-5
+          threshold: "0.7"           # fail the check at or above this confidence
+```
+
+On a finding it posts one comment like this, and fails the check only when the confidence reaches the threshold:
+
+```markdown
+### Likely broken authorization: CWE-639 (confidence 0.90)
+
+The owner check was removed, so any user can read any invoice.
+
+**Evidence**
+- `billing/views.py:11`
+    invoice = Invoice.objects.get(pk=invoice_id)
+
+**Suggested failing test**
+    def test_other_user_cannot_read_invoice(client): ...
+```
+
+*(Shape taken from the test suite's planted-bug case. The Action has not yet been run on a live repository.)*
+
+Design choices for a security tool:
+- **Fails open on its own errors.** If the API is down, the check passes with a warning comment, so a broken
+  reviewer never blocks merges. It fails closed only on a confident finding.
+- **Model text is untrusted.** The diff and repository files are treated as data, the agent's tools are
+  read-only and scoped to one commit of one repository, and `@`-mentions in model output are defused before they
+  reach the comment.
+- **Inputs never reach the shell.** Action inputs are passed as environment variables, not interpolated into
+  the script.
+
+## How it works
+
+```
+GitHub Advisory DB ──► authzbench build ──► data/authzbench.jsonl
+                         (fix commit → reversed diff = positive,
+                          earlier clean commit     = negative)
+                                   │
+              ┌────────────────────┼─────────────────────┐
+        semgrep (Docker)      oneshot (LLM)        agent (LLM + read-only repo tools)
+              └────────────────────┼─────────────────────┘
+                                   ▼
+                 results/<run>/<reviewer>.jsonl  ──►  authzbench report
+                 (one verdict per case)               P/R/F1 + bootstrap CIs, cost, p50/p95,
+                                                      pre/post-cutoff and per-CWE slices
+```
+
+- **No third-party code is cloned or run.** Diffs and files are fetched as text through the GitHub API; Semgrep
+  runs in a container with capabilities dropped, and gets the files through stdin.
+- **Every response is cached** by model and request hash (`.cache/llm/`), so re-runs cost nothing.
+- **Bootstrap over advisory pairs:** a positive and its negative are resampled together (1,000 resamples, fixed
+  seed).
+- **Memorization check:** results are split at 2026-07-01, after the June 2026 training-data cutoff of the
+  Claude models used.
+
+## Limits
+
+- Labels come from the advisories. 12 sampled positives were confirmed by hand; negatives were not audited and
+  may contain real bugs.
+- Positives are larger than negatives (median 41 vs 25 changed source lines), so diff size carries some signal.
+- A reversed fix also removes any comment the fix added, which can hint at the answer.
+- 383 of 1,031 advisories have no fix link, so projects that link their fixes are over-represented.
+- Python and JavaScript/TypeScript only. Mass assignment (CWE-915) is not covered.
+- The Semgrep baseline uses public registry rules, not rules written for this dataset.
+
+## Related work
+
+| Project | What it does | Difference |
+|---|---|---|
+| [BACAgent](https://github.com/LFYSec/BACAgent) (CCS'26) | LLM detection of broken access control in whole web apps | Code not released yet ("Coming soon" in its README, 2026-12-11); whole apps, not PR diffs |
+| [AuthZBench-SaaS](https://github.com/bmendonca3/authzbench-saas) | Agents must prove authorization failures with backend evidence on 6 synthetic SaaS apps, 63 public tasks (per its README) | Dynamic proof on synthetic apps; this project is static review of PR diffs from real advisories |
+| [Semgrep OSS](https://semgrep.dev) | Pattern rules | Used here as a baseline |
+| AI PR reviewers (CodeRabbit, Greptile) | General PR review | Publish no authorization-specific precision/recall |
+
+## Roadmap
+
+See [`docs/later.md`](docs/later.md): LLM benchmark rows and error analysis, a real run of the Action on a demo
+repository, hand-audited labels, more languages.
+
+## Development
+
+```console
+python -m pip install -e ".[dev]"
+python -m ruff format --check . && python -m ruff check . && python -m mypy && python -m pytest
+```
+
+See [CONTRIBUTING.md](CONTRIBUTING.md) and [SECURITY.md](SECURITY.md).
+
+## Licence
+
+MIT. The dataset's diffs are excerpts of open-source projects, kept under their own licences, with provenance on
+every case.
