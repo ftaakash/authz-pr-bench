@@ -48,7 +48,7 @@ def run_reviewer(
         else set()
     )
     preds: list[Pred] = []
-    with path.open("a", encoding="utf-8") as fh:
+    with path.open("a", encoding="utf-8", newline="\n") as fh:
         for i, case in enumerate(cases, 1):
             if case.id in done:
                 continue
@@ -64,7 +64,7 @@ def run_reviewer(
 def save_predictions(preds: Iterable[Pred], out_dir: Path, reviewer: str) -> None:
     out_dir.mkdir(parents=True, exist_ok=True)
     path = out_dir / f"{safe_name(reviewer)}.jsonl"
-    path.write_text("".join(json.dumps(p) + "\n" for p in preds), encoding="utf-8")
+    path.write_text("".join(json.dumps(p) + "\n" for p in preds), encoding="utf-8", newline="\n")
 
 
 def _div(a: float, b: float) -> float:

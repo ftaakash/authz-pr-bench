@@ -263,5 +263,9 @@ def build_cases(
 def write_dataset(cases: list[Case], report: BuildReport, out_dir: Path) -> None:
     out_dir.mkdir(parents=True, exist_ok=True)
     ordered = sorted(cases, key=lambda c: c.id)
-    (out_dir / "authzbench.jsonl").write_text("".join(c.to_json() + "\n" for c in ordered), encoding="utf-8")
-    (out_dir / "build-report.json").write_text(json.dumps(asdict(report), indent=2) + "\n", encoding="utf-8")
+    (out_dir / "authzbench.jsonl").write_text(
+        "".join(c.to_json() + "\n" for c in ordered), encoding="utf-8", newline="\n"
+    )
+    (out_dir / "build-report.json").write_text(
+        json.dumps(asdict(report), indent=2) + "\n", encoding="utf-8", newline="\n"
+    )
