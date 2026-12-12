@@ -9,6 +9,7 @@ from collections.abc import Callable, Iterable
 from pathlib import Path
 from typing import Any
 
+from .budget import Budget
 from .dataset import Case
 from .reviewers import Reviewer, Verdict
 
@@ -38,26 +39,46 @@ def run_reviewer(
     reviewer: Reviewer,
     out_dir: Path,
     on_progress: Callable[[int, int, Pred], None] | None = None,
+    budget: Budget | None = None,
 ) -> list[Pred]:
-    """Review every case not yet in the predictions file (resumable)."""
+    """Review every case not yet in the predictions file (resumable), one advisory pair at a time.
+
+    With a budget, the run stops between pairs (BudgetStop) when a batch or window limit is reached.
+    """
     out_dir.mkdir(parents=True, exist_ok=True)
     path = out_dir / f"{safe_name(reviewer.name)}.jsonl"
     done = (
-        {json.loads(ln)["case_id"] for ln in path.read_text(encoding="utf-8").splitlines()}
+        {json.loads(ln)["case_id"] for ln in path.read_text(encoding="utf-8").splitlines() if ln.strip()}
         if path.exists()
         else set()
     )
+    pairs: dict[str, list[Case]] = {}
+    for c in cases:
+        pairs.setdefault(c.pair_id, []).append(c)
     preds: list[Pred] = []
+    i = 0
     with path.open("a", encoding="utf-8", newline="\n") as fh:
-        for i, case in enumerate(cases, 1):
-            if case.id in done:
+        for members in pairs.values():
+            todo = [c for c in members if c.id not in done]
+            i += len(members) - len(todo)
+            if not todo:
                 continue
-            p = prediction(case, reviewer.name, reviewer.review(case.reviewer_view()))
-            fh.write(json.dumps(p) + "\n")
-            fh.flush()
-            preds.append(p)
-            if on_progress:
-                on_progress(i, len(cases), p)
+            if budget is not None:
+                budget.check_before_pair()
+            for case in todo:
+                i += 1
+                v = reviewer.review(case.reviewer_view())
+                p = prediction(case, reviewer.name, v)
+                fh.write(json.dumps(p) + "\n")
+                fh.flush()
+                preds.append(p)
+                if budget is not None:
+                    fresh = 0 if v.cached else v.input_tokens + v.output_tokens + v.cache_read_tokens
+                    budget.record(case.id, fresh)
+                if on_progress:
+                    on_progress(i, len(cases), p)
+            if budget is not None:
+                budget.pair_done()
     return preds
 
 
@@ -140,15 +161,22 @@ def render_report(run_dir: Path, seed: int = 0) -> str:
     lines: list[str] = []
     lines.append("### Overall (95% bootstrap CIs over advisory pairs)\n")
     lines.append(
-        "| Reviewer | n | Precision | Recall | F1 | Cost / PR (USD) | p50 latency (s) | p95 latency (s) |"
+        "| Reviewer | n | Precision | Recall | F1 | Tokens / PR | Cost / PR (USD) | "
+        "p50 latency (s) | p95 latency (s) |"
     )
-    lines.append("|---|---|---|---|---|---|---|---|")
+    lines.append("|---|---|---|---|---|---|---|---|---|")
     for name, preds in runs.items():
         costs = [float(p["verdict"].get("cost_usd", 0.0)) for p in preds]
         lat = [float(p["verdict"].get("latency_s", 0.0)) for p in preds]
+        toks = [
+            int(p["verdict"].get("input_tokens", 0))
+            + int(p["verdict"].get("output_tokens", 0))
+            + int(p["verdict"].get("cache_read_tokens", 0))
+            for p in preds
+        ]
         lines.append(
             f"| {name} | {len(preds)} | {_cell(preds, 'precision', seed)} | {_cell(preds, 'recall', seed)} | "
-            f"{_cell(preds, 'f1', seed)} | {statistics.fmean(costs):.4f} | "
+            f"{_cell(preds, 'f1', seed)} | {statistics.fmean(toks):,.0f} | {statistics.fmean(costs):.4f} | "
             f"{_pct(lat, 0.5):.1f} | {_pct(lat, 0.95):.1f} |"
         )
     slices: list[tuple[str, Callable[[Pred], bool]]] = [

@@ -146,7 +146,8 @@ def _account(v: Verdict, model: str, resp: dict[str, Any], latency: float, cache
     v.input_tokens += int(u.get("input_tokens", 0)) + int(u.get("cache_creation_input_tokens", 0))
     v.output_tokens += int(u.get("output_tokens", 0))
     v.cache_read_tokens += int(u.get("cache_read_input_tokens", 0))
-    v.cost_usd += cost_usd(model, u)
+    if resp.get("billing") != "subscription":  # Claude Code sign-in: record tokens, not dollars
+        v.cost_usd += cost_usd(model, u)
     v.latency_s += latency
     v.cached = v.cached and cached
 
@@ -294,3 +295,105 @@ class AgentReviewer:
                     res["is_error"] = True
                 results.append(res)
             messages.append({"role": "user", "content": results})
+
+
+TEXT_AGENT_ADDENDUM = """
+
+You can read the repository at the pull request's head commit, one action per reply. Reply with one JSON \
+object:
+- {"action": "read_file", "path": "...", "start_line": 1, "end_line": 200} to read a file with line numbers,
+- {"action": "list_dir", "path": "..."} to list a directory ('' for the root),
+- {"action": "grep", "pattern": "...", "path": "...", "glob": "*.py"} to search source files \
+under a directory,
+- {"action": "final", "verdict": {...}} with the verdict when you are done.
+Use only the actions you need; the step budget is small."""
+
+AGENT_STEP_SCHEMA: dict[str, Any] = {
+    "type": "object",
+    "properties": {
+        "action": {"type": "string", "enum": ["read_file", "list_dir", "grep", "final"]},
+        "path": {"type": "string"},
+        "pattern": {"type": "string"},
+        "glob": {"type": "string"},
+        "start_line": {"type": "integer"},
+        "end_line": {"type": "integer"},
+        "verdict": VERDICT_SCHEMA,
+    },
+    "required": ["action"],
+    "additionalProperties": False,
+}
+
+
+class TextAgentReviewer:
+    """Agent for backends without custom tools (the Claude Code CLI): one JSON action per call.
+
+    Each call is stateless: the prompt carries the diff plus every earlier action and its result,
+    so a step's request is fully determined by the steps before it and caches cleanly.
+    """
+
+    def __init__(
+        self,
+        model: str,
+        llm: CachedLLM,
+        snapshot: SnapshotFactory,
+        max_steps: int = 6,
+        effort: str = "medium",
+    ) -> None:
+        self.model = model
+        self.llm = llm
+        self.snapshot = snapshot
+        self.max_steps = max_steps
+        self.effort = effort
+        self.name = f"agent:{model}"
+
+    def _prompt(self, view: dict[str, str], transcript: list[str], steps_left: int) -> str:
+        parts = [user_prompt(view)]
+        parts += transcript
+        if steps_left > 0:
+            parts.append(f"Steps left: {steps_left}. Reply with one JSON action.")
+        else:
+            parts.append('No steps left. Reply with {"action": "final", "verdict": {...}} now.')
+        return "\n\n".join(parts)
+
+    def review(self, view: dict[str, str]) -> Verdict:
+        v = Verdict(cached=True)
+        snap = self.snapshot(view["repo"], view["head_sha"])
+        transcript: list[str] = []
+        while True:
+            left = self.max_steps - v.steps
+            req = {
+                "model": self.model,
+                "max_tokens": 16000,
+                "system": SYSTEM + TEXT_AGENT_ADDENDUM,
+                "messages": [{"role": "user", "content": self._prompt(view, transcript, left)}],
+                "output_config": {
+                    "effort": self.effort,
+                    "format": {"type": "json_schema", "schema": AGENT_STEP_SCHEMA},
+                },
+            }
+            resp, latency, cached = self.llm.create(req)
+            _account(v, self.model, resp, latency, cached)
+            texts = [b.get("text", "") for b in resp.get("content", []) if b.get("type") == "text"]
+            try:
+                step = json.loads(texts[-1])
+            except (IndexError, json.JSONDecodeError):
+                v.status = "parse_error"
+                return v
+            action = step.get("action")
+            if action == "final" or left <= 0:
+                verdict = step.get("verdict") if action == "final" else None
+                if verdict is None:
+                    v.status = "budget_exhausted" if left <= 0 else "parse_error"
+                    return v
+                _apply_answer(v, {"content": [{"type": "text", "text": json.dumps(verdict)}]})
+                if left <= 0 and v.status == "ok":
+                    v.status = "budget_exhausted"
+                return v
+            v.steps += 1
+            args = {k: step[k] for k in ("path", "pattern", "glob", "start_line", "end_line") if k in step}
+            out, err = AgentReviewer._run_tool(snap, str(action), args)
+            label = "Error from" if err else "Result of"
+            transcript.append(
+                f"### Step {v.steps}: {action} {json.dumps(args)}\n"
+                f"{label} {action}:\n<result>\n{out}\n</result>"
+            )

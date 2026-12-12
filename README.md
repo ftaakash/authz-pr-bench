@@ -122,6 +122,12 @@ authzbench eval --reviewer semgrep --run results/mine
 authzbench eval --reviewer oneshot --model claude-haiku-5-5 --run results/mine --budget 5
 authzbench eval --reviewer agent   --model claude-haiku-5-5 --run results/mine --budget 10
 
+# 3b. Or through a Claude subscription: headless Claude Code (`claude -p`) with its own sign-in.
+#     No API key is passed to it; tokens are recorded instead of dollars. Stops between pairs at the
+#     first limit hit (exit code 3) and resumes where it stopped.
+authzbench eval --backend cli --reviewer oneshot --model claude-haiku-5-5 --run results/mine \
+  --max-pairs 50 --max-tokens 500000 --window-tokens 600000
+
 # 4. The table
 authzbench report results/mine
 ```

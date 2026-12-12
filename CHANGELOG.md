@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- `--backend cli`: run the LLM reviewers through headless Claude Code with its existing sign-in, isolated
+  (own system prompt, no tools, no CLAUDE.md, skills, hooks or MCP servers, API keys stripped from its env).
+- Token budget: `--max-tokens`, `--max-pairs` per batch and `--window-tokens` per rolling 5-hour window,
+  kept in a ledger across runs; runs stop between advisory pairs and resume.
+- A text-protocol agent for backends without custom tools; tokens per PR in the report.
+
 ## 0.1.0 (2026-12-12)
 
 - Dataset builder: 277 advisory pairs (reversed fix vs size-matched clean commit) from the GitHub Advisory Database.

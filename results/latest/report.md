@@ -1,9 +1,9 @@
 ### Overall (95% bootstrap CIs over advisory pairs)
 
-| Reviewer | n | Precision | Recall | F1 | Cost / PR (USD) | p50 latency (s) | p95 latency (s) |
-|---|---|---|---|---|---|---|---|
-| semgrep-any | 554 | 0.45 [0.25, 0.67] | 0.03 [0.01, 0.05] | 0.06 [0.03, 0.10] | 0.0000 | 0.2 | 0.2 |
-| semgrep-authz | 554 | 0.29 [0.00, 0.67] | 0.01 [0.00, 0.02] | 0.01 [0.00, 0.03] | 0.0000 | 0.2 | 0.2 |
+| Reviewer | n | Precision | Recall | F1 | Tokens / PR | Cost / PR (USD) | p50 latency (s) | p95 latency (s) |
+|---|---|---|---|---|---|---|---|---|
+| semgrep-any | 554 | 0.45 [0.25, 0.67] | 0.03 [0.01, 0.05] | 0.06 [0.03, 0.10] | 0 | 0.0000 | 0.2 | 0.2 |
+| semgrep-authz | 554 | 0.29 [0.00, 0.67] | 0.01 [0.00, 0.02] | 0.01 [0.00, 0.03] | 0 | 0.0000 | 0.2 | 0.2 |
 
 ### F1 by slice (pairs in slice)
 

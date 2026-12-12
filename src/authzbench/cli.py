@@ -56,36 +56,61 @@ def cmd_eval(args: argparse.Namespace) -> int:
             evaluate.save_predictions(preds, run, variant)
         print(f"semgrep {version}: {len(results)} findings over {len(cases)} cases in {elapsed:.0f}s")
         return 0
-    from .llm import AnthropicClient, CachedLLM
+    from .budget import Budget, BudgetStop
+    from .claude_cli import ClaudeCodeCLI, UsageLimitReached
+    from .llm import AnthropicClient, CachedLLM, LLMClient
     from .repo import RepoSnapshot
-    from .reviewers import AgentReviewer, OneShotReviewer, Reviewer
+    from .reviewers import AgentReviewer, OneShotReviewer, Reviewer, TextAgentReviewer
 
-    llm = CachedLLM(None if args.cache_only else AnthropicClient(), Path(args.cache) / "llm", args.cache_only)
+    client: LLMClient | None = None
+    if not args.cache_only:
+        client = (
+            ClaudeCodeCLI([args.claude_bin] if args.claude_bin else None)
+            if args.backend == "cli"
+            else AnthropicClient()
+        )
+    llm = CachedLLM(client, Path(args.cache) / "llm", args.cache_only)
+
+    def snap(repo: str, sha: str) -> RepoSnapshot:
+        return RepoSnapshot(gh, repo, sha)
+
     reviewer: Reviewer
     if args.reviewer == "oneshot":
         reviewer = OneShotReviewer(args.model, llm, effort=args.effort)
+    elif args.backend == "cli":
+        reviewer = TextAgentReviewer(args.model, llm, snap, max_steps=args.max_steps, effort=args.effort)
     else:
-        reviewer = AgentReviewer(
-            args.model,
-            llm,
-            lambda repo, sha: RepoSnapshot(gh, repo, sha),
-            max_steps=args.max_steps,
-            effort=args.effort,
-        )
+        reviewer = AgentReviewer(args.model, llm, snap, max_steps=args.max_steps, effort=args.effort)
+    budget = Budget(
+        Path(args.cache) / "token-ledger.json",
+        max_tokens=args.max_tokens,
+        max_pairs=args.max_pairs,
+        window_tokens=args.window_tokens,
+    )
     spent = 0.0
 
     def progress(i: int, n: int, p: evaluate.Pred) -> None:
         nonlocal spent
-        spent += float(p["verdict"]["cost_usd"])
         v = p["verdict"]
+        spent += float(v["cost_usd"])
         print(
-            f"[{i}/{n}] {p['case_id']} label={p['label']} flag={v['flag']} {v['status']} ${spent:.3f}",
+            f"[{i}/{n}] {p['case_id']} label={p['label']} flag={v['flag']} {v['status']} "
+            f"tokens(batch)={budget.batch_tokens} ${spent:.3f}",
             flush=True,
         )
         if spent > args.budget:
             raise SystemExit(f"budget ${args.budget} reached; re-run to resume")
 
-    evaluate.run_reviewer(cases, reviewer, run, progress)
+    try:
+        evaluate.run_reviewer(cases, reviewer, run, progress, budget)
+    except (BudgetStop, UsageLimitReached) as e:
+        print(f"stopped: {e}", file=sys.stderr)
+        print(
+            f"this batch: {budget.batch_pairs} pairs, {budget.batch_tokens} tokens; re-run to resume",
+            file=sys.stderr,
+        )
+        return 3
+    print(f"done: {budget.batch_pairs} pairs, {budget.batch_tokens} tokens this batch")
     return 0
 
 
@@ -121,7 +146,28 @@ def build_parser() -> argparse.ArgumentParser:
     e.add_argument("--pairs", type=int, default=None, help="evaluate a seeded sample of N advisory pairs")
     e.add_argument("--seed", type=int, default=0)
     e.add_argument("--budget", type=float, default=10.0, help="stop when this run spends more (USD)")
-    e.add_argument("--cache-only", action="store_true", help="never call the API; fail on a cache miss")
+    e.add_argument("--cache-only", action="store_true", help="never call the model; fail on a cache miss")
+    e.add_argument(
+        "--backend",
+        choices=["api", "cli"],
+        default="api",
+        help="api: Anthropic API (ANTHROPIC_API_KEY). cli: headless Claude Code with its own sign-in",
+    )
+    e.add_argument(
+        "--claude-bin",
+        default=None,
+        help="path to the claude CLI (default: $AUTHZBENCH_CLAUDE_BIN or claude)",
+    )
+    e.add_argument("--max-tokens", type=int, default=None, help="stop this batch after this many tokens")
+    e.add_argument(
+        "--max-pairs", type=int, default=None, help="stop this batch after this many advisory pairs"
+    )
+    e.add_argument(
+        "--window-tokens",
+        type=int,
+        default=None,
+        help="cap on tokens in any rolling 5-hour window (all runs)",
+    )
     e.set_defaults(func=cmd_eval)
     r = sub.add_parser("report", help="metrics table from saved predictions (no network, no key)")
     r.add_argument("run")
