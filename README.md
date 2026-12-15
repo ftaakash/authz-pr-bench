@@ -110,7 +110,10 @@ How to read these numbers:
   mismatches are between CWE-862 and CWE-863, which advisories also use interchangeably.
 - **Confidence is not calibrated.** On unflagged PRs its meaning flips: 48 of 276 report 0.5 or higher, the rest
   sit near 0. Do not threshold on it.
-- **The one false positive has not been audited.** Negatives were never checked by hand and may contain real bugs.
+- **The one false positive is a real bug.** Checked by hand: that "clean" open-webui commit lets a non-admin bypass the
+  admin's minimum automation interval (fixed upstream in v0.11.4). It is listed in
+  [`data/errata.jsonl`](data/errata.jsonl); the tables keep the label as built, so the flag still counts as a false
+  positive. The other negatives remain unaudited.
 - **Different stack.** Hydrogen ran through Google's `agy` CLI, with a no-tools agent and deny-all settings (section
   3c), not through the Anthropic API path the other LLM reviewers use. 61 of the 554 reviews were served from the
   response cache of earlier locked-down runs (calibration and the first, capped pass) with identical requests.
@@ -285,7 +288,7 @@ GitHub Advisory DB ──► authzbench build ──► data/authzbench.jsonl
 ## Limits
 
 - Labels come from the advisories. 12 sampled positives were confirmed by hand; negatives were not audited and
-  may contain real bugs.
+  may contain real bugs; one did (see [`data/errata.jsonl`](data/errata.jsonl)).
 - Positives are larger than negatives (median 41 vs 25 changed source lines), so diff size carries some signal.
 - A reversed fix also removes any comment the fix added, which can hint at the answer.
 - 383 of 1,031 advisories have no fix link, so projects that link their fixes are over-represented.

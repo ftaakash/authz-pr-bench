@@ -23,4 +23,12 @@ Known limitations, stated plainly:
 - A reversed fix also removes the comments the fix added, which can hint at the answer.
 - 383 of 1,031 advisories have no fix link at all, so the dataset over-represents projects that link their fixes.
 
+Errata: [`errata.jsonl`](errata.jsonl) lists cases whose label turned out wrong after the dataset was frozen. Labels in
+`authzbench.jsonl` are left as built so results stay comparable; scores are reported as labelled, with the errata
+noted beside them.
+
+| Case | As built | Finding |
+|---|---|---|
+| `GHSA-hp5m-24vp-vq2q:neg` (open-webui) | clean | real bug: a non-admin can bypass the admin's minimum automation interval; fixed upstream in v0.11.4 |
+
 The diffs are excerpts of open-source projects, kept under their own licences for research and evaluation, with provenance on every line.
