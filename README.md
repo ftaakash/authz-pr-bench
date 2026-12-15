@@ -128,6 +128,15 @@ authzbench eval --reviewer agent   --model claude-haiku-5-5 --run results/mine -
 authzbench eval --backend cli --reviewer oneshot --model claude-haiku-5-5 --run results/mine \
   --max-pairs 50 --max-tokens 500000 --window-tokens 600000
 
+# 3c. Or Gemini models from Antigravity (e.g. Gemini 4 Neon) through the Antigravity CLI and its Google
+#     sign-in (`agy login` first). API-key variables are stripped and an API-key `modelProvider` setting
+#     is refused. Each backend keeps its own 5-hour token ledger.
+authzbench eval --backend agy --reviewer oneshot --model gemini-4-neon-medium --run results/mine \
+  --max-pairs 50 --window-tokens 600000
+#     Caveat: agy has no system-prompt flag and cannot switch off GEMINI.md/AGENTS.md or every tool, so
+#     it runs in plan mode in an empty folder with the reviewer instructions at the top of the prompt;
+#     a global ~/.gemini/GEMINI.md is still read. Its numbers are not a perfectly like-for-like comparison.
+
 # 4. The table
 authzbench report results/mine
 ```

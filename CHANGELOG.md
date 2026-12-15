@@ -7,6 +7,8 @@
 - Token budget: `--max-tokens`, `--max-pairs` per batch and `--window-tokens` per rolling 5-hour window,
   kept in a ledger across runs; runs stop between advisory pairs and resume.
 - A text-protocol agent for backends without custom tools; tokens per PR in the report.
+- `--backend agy`: Gemini models from Antigravity (such as Gemini 4 Neon) through the Antigravity CLI and
+  its Google sign-in, prompt sent on stdin as stream-json, documented usage fields mapped to tokens.
 
 ## 0.1.0 (2026-12-12)
 

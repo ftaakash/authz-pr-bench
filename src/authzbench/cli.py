@@ -56,6 +56,7 @@ def cmd_eval(args: argparse.Namespace) -> int:
             evaluate.save_predictions(preds, run, variant)
         print(f"semgrep {version}: {len(results)} findings over {len(cases)} cases in {elapsed:.0f}s")
         return 0
+    from .agy_cli import AgyCLI
     from .budget import Budget, BudgetStop
     from .claude_cli import ClaudeCodeCLI, UsageLimitReached
     from .llm import AnthropicClient, CachedLLM, LLMClient
@@ -64,11 +65,12 @@ def cmd_eval(args: argparse.Namespace) -> int:
 
     client: LLMClient | None = None
     if not args.cache_only:
-        client = (
-            ClaudeCodeCLI([args.claude_bin] if args.claude_bin else None)
-            if args.backend == "cli"
-            else AnthropicClient()
-        )
+        if args.backend == "cli":
+            client = ClaudeCodeCLI([args.claude_bin] if args.claude_bin else None)
+        elif args.backend == "agy":
+            client = AgyCLI([args.agy_bin] if args.agy_bin else None)
+        else:
+            client = AnthropicClient()
     llm = CachedLLM(client, Path(args.cache) / "llm", args.cache_only)
 
     def snap(repo: str, sha: str) -> RepoSnapshot:
@@ -77,12 +79,12 @@ def cmd_eval(args: argparse.Namespace) -> int:
     reviewer: Reviewer
     if args.reviewer == "oneshot":
         reviewer = OneShotReviewer(args.model, llm, effort=args.effort)
-    elif args.backend == "cli":
+    elif args.backend in ("cli", "agy"):
         reviewer = TextAgentReviewer(args.model, llm, snap, max_steps=args.max_steps, effort=args.effort)
     else:
         reviewer = AgentReviewer(args.model, llm, snap, max_steps=args.max_steps, effort=args.effort)
     budget = Budget(
-        Path(args.cache) / "token-ledger.json",
+        Path(args.cache) / f"token-ledger-{args.backend}.json",
         max_tokens=args.max_tokens,
         max_pairs=args.max_pairs,
         window_tokens=args.window_tokens,
@@ -149,14 +151,20 @@ def build_parser() -> argparse.ArgumentParser:
     e.add_argument("--cache-only", action="store_true", help="never call the model; fail on a cache miss")
     e.add_argument(
         "--backend",
-        choices=["api", "cli"],
+        choices=["api", "cli", "agy"],
         default="api",
-        help="api: Anthropic API (ANTHROPIC_API_KEY). cli: headless Claude Code with its own sign-in",
+        help=(
+            "api: Anthropic API (ANTHROPIC_API_KEY). cli: headless Claude Code with its own sign-in. "
+            "agy: Antigravity CLI with its Google sign-in (Gemini models such as gemini-4-neon-medium)"
+        ),
     )
     e.add_argument(
         "--claude-bin",
         default=None,
         help="path to the claude CLI (default: $AUTHZBENCH_CLAUDE_BIN or claude)",
+    )
+    e.add_argument(
+        "--agy-bin", default=None, help="path to the agy CLI (default: $AUTHZBENCH_AGY_BIN or agy)"
     )
     e.add_argument("--max-tokens", type=int, default=None, help="stop this batch after this many tokens")
     e.add_argument(
