@@ -12,14 +12,30 @@ args = sys.argv[1:]
 line = sys.stdin.readline()
 msg = json.loads(line)
 prompt = msg["message"]["content"]
+assert args[-2:] == ["-p", ""], "agy's -p takes a value: it must come last, with an empty prompt"
+agent = args[args.index("--agent") + 1]
+with open(os.path.join(".agents", "agents", agent + ".md"), encoding="utf-8") as f:
+    agent_md = f.read()
+settings = json.loads(args[args.index("--settings") + 1])
 log = os.environ.get("FAKE_AGY_LOG")
 if log:
     with open(log, "a", encoding="utf-8") as fh:
         seen = [k for k in ("GEMINI_API_KEY", "AGY_ADC_AUTH", "GOOGLE_GEMINI_BASE_URL") if k in os.environ]
-        fh.write(json.dumps({"args": args, "prompt": prompt, "event": msg["event"], "env_seen": seen}) + "\n")
+        fh.write(
+            json.dumps(
+                {
+                    "args": args,
+                    "prompt": prompt,
+                    "event": msg["event"],
+                    "env_seen": seen,
+                    "agent_md": agent_md,
+                    "settings": settings,
+                }
+            )
+            + "\n"
+        )
 
 model = args[args.index("--model") + 1] if "--model" in args else None
-assert args[-2:] == ["-p", ""], "agy's -p takes a value: it must come last, with an empty prompt"
 print(json.dumps({"event": "init", "conversation_id": "c1", "init": {"model": model, "cwd": os.getcwd()}}))
 usage = {
     "input_tokens": 10415,
@@ -41,6 +57,19 @@ if mode == "quota":
         )
     )
     sys.exit(1)
+if mode == "tooluse":
+    print(
+        json.dumps(
+            {
+                "event": "step_update",
+                "step_update": {
+                    "step_type": "tool",
+                    "state": "DONE",
+                    "tool_info": {"name": "view_file", "parameters": {"Path": "C:/secret.txt"}},
+                },
+            }
+        )
+    )
 if mode == "noauth":
     print("authentication required: run agy login", file=sys.stderr)
     sys.exit(1)

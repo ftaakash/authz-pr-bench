@@ -9,6 +9,8 @@
 - A text-protocol agent for backends without custom tools; tokens per PR in the report.
 - `--backend agy`: Gemini models from Antigravity (such as Gemini 4 Neon) through the Antigravity CLI and
   its Google sign-in, prompt sent on stdin as stream-json, documented usage fields mapped to tokens.
+- agy lockdown: a generated no-tools custom agent (`excludeDefaultComponents`), strict mode and deny-all rules;
+  replies that used any tool are refused.
 
 ## 0.1.0 (2026-12-12)
 

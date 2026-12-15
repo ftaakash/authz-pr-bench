@@ -133,9 +133,10 @@ authzbench eval --backend cli --reviewer oneshot --model claude-haiku-5-5 --run 
 #     is refused. Each backend keeps its own 5-hour token ledger.
 authzbench eval --backend agy --reviewer oneshot --model gemini-4-neon-medium --run results/mine \
   --max-pairs 50 --window-tokens 600000
-#     Caveat: agy has no system-prompt flag and cannot switch off GEMINI.md/AGENTS.md or every tool, so
-#     it runs in plan mode in an empty folder with the reviewer instructions at the top of the prompt;
-#     a global ~/.gemini/GEMINI.md is still read. Its numbers are not a perfectly like-for-like comparison.
+#     Locked down: each call runs as a custom agent with no tools and no default system prompt (the
+#     reviewer instructions replace it), strict mode and deny rules for files, URLs, commands and MCP.
+#     A probe asking it to read decoy files, fetch a URL, search and run a command got no tool calls;
+#     any tool use in a reply is still refused.
 
 # 4. The table
 authzbench report results/mine

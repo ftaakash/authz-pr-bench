@@ -8,14 +8,17 @@ plan instead of an API key. Documented behaviour it relies on (antigravity.googl
 - the API-key route needs `GEMINI_API_KEY` plus `modelProvider` in settings, ADC needs `AGY_ADC_AUTH`:
   those variables are stripped, and a settings file that sets `modelProvider` is refused.
 
-Isolation is weaker than with Claude Code, because agy documents no system-prompt flag, no switch to
-turn off every tool, and no way to skip GEMINI.md / AGENTS.md. So the run uses `--mode plan`, an
-empty working folder, and the reviewer instructions sent at the top of the prompt. A global
-~/.gemini/GEMINI.md, if present, is still read by agy (a caveat the README states).
+Isolation: every call runs as a custom agent written into the empty working folder, with
+`tools: []` and `excludeDefaultComponents: true` (no default tools or system prompt; the reviewer
+instructions become the agent's prompt), plus `toolPermission: "strict"` and deny rules for every
+documented action. A live probe on 2026-12-15 (agy 1.5.31) asked the model to list the folder, read a
+decoy file inside and outside it, fetch a URL, search the web and run a command: it made no tool call
+and had no tool but `manage_task`. Any tool event in a reply is still refused (ToolUseDetected).
 """
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import re
@@ -30,6 +33,22 @@ _STRIP_ENV = ("GEMINI_API_KEY", "AGY_ADC_AUTH", "GOOGLE_GEMINI_BASE_URL")
 _LIMIT_RE = re.compile(
     r"quota|rate.?limit|usage limit|exhausted|resource_exhausted|\b429\b|refreshes in", re.I
 )
+
+
+DENY_ALL = (
+    "read_file(*)",
+    "write_file(*)",
+    "read_url(*)",
+    "execute_url(*)",
+    "download_url(*)",
+    "command(*)",
+    "mcp(*)",
+)
+SESSION_SETTINGS = {"toolPermission": "strict", "permissions": {"deny": list(DENY_ALL)}}
+
+
+class ToolUseDetected(RuntimeError):
+    """The model used a tool despite the lockdown: the answer is discarded and the run stops."""
 
 
 class ApiKeyRouteConfigured(RuntimeError):
@@ -77,24 +96,44 @@ class AgyCLI:
             "--input-format", "stream-json",
             "--output-format", "stream-json",
             "--model", str(request["model"]),
-            "--mode", "plan",
+            "--agent", self._agent_name(str(request.get("system", ""))),
+            "--settings", json.dumps(SESSION_SETTINGS, separators=(",", ":")),
             "--disable-slash-commands",
         ]  # fmt: skip
         schema = ((request.get("output_config") or {}).get("format") or {}).get("schema")
         if schema:
             args += ["--json-schema", json.dumps(schema, separators=(",", ":"))]
         args += ["-p", ""]  # print mode; with stream-json input the prompt comes from stdin
-        system = str(request.get("system", ""))
-        prompt = (
-            f"<instructions>\n{system}\n</instructions>\n\n{msgs[0]['content']}"
-            if system
-            else msgs[0]["content"]
+        return args, str(msgs[0]["content"])
+
+    @staticmethod
+    def _agent_name(system: str) -> str:
+        return "authzbench-" + hashlib.sha256(system.encode("utf-8")).hexdigest()[:10]
+
+    def _write_agent(self, system: str) -> None:
+        d = self.workdir / ".agents" / "agents"
+        d.mkdir(parents=True, exist_ok=True)
+        name = self._agent_name(system)
+        body = (
+            "---\n"
+            f"name: {name}\n"
+            "description: Reviews one pull request diff for broken authorization, from the prompt only.\n"
+            "tools: []\n"
+            "excludeDefaultComponents: true\n"
+            "mainAgent: true\n"
+            "subagent: false\n"
+            "model: inherit\n"
+            'commandExecutionPolicy: "off"\n'
+            "---\n"
+            f"{system}\n"
         )
-        return args, str(prompt)
+        (d / f"{name}.md").write_text(body, encoding="utf-8", newline="\n")
 
     def create(self, request: dict[str, Any]) -> dict[str, Any]:
         self._check_settings()
         args, prompt = self.args_for(request)
+        self.workdir.mkdir(parents=True, exist_ok=True)
+        self._write_agent(str(request.get("system", "")))
         line = json.dumps({"event": "user", "message": {"content": prompt}}) + "\n"
         env = {k: v for k, v in os.environ.items() if k not in _STRIP_ENV}
         self.workdir.mkdir(parents=True, exist_ok=True)
@@ -109,6 +148,9 @@ class AgyCLI:
         )
         stdout = r.stdout.decode("utf-8", "replace")
         (self.workdir.parent / "agy-last-stdout.jsonl").write_text(stdout, encoding="utf-8", newline="\n")
+        used = _tools_used(stdout)
+        if used:
+            raise ToolUseDetected(f"agy used tools despite the lockdown: {', '.join(used)}")
         data = _result_event(stdout)
         stderr = r.stderr.decode("utf-8", "replace")
         if data is None or data.get("status") != "SUCCESS":
@@ -153,3 +195,18 @@ def _result_event(stdout: str) -> dict[str, Any] | None:
         if kind == "result" or "status" in cand:
             return cand
     return None
+
+
+def _tools_used(stdout: str) -> list[str]:
+    names: list[str] = []
+    for raw in stdout.splitlines():
+        try:
+            e = json.loads(raw)
+        except json.JSONDecodeError:
+            continue
+        if not isinstance(e, dict):
+            continue
+        u = e.get("step_update")
+        if isinstance(u, dict) and u.get("step_type") == "tool":
+            names.append(str((u.get("tool_info") or {}).get("name") or u.get("tool_name") or "?"))
+    return sorted(set(names))

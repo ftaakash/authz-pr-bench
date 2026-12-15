@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 
-from authzbench.agy_cli import AgyCLI, ApiKeyRouteConfigured
+from authzbench.agy_cli import DENY_ALL, AgyCLI, ApiKeyRouteConfigured, ToolUseDetected
 from authzbench.budget import Budget
 from authzbench.claude_cli import CLIError, UsageLimitReached
 from authzbench.evaluate import run_reviewer
@@ -39,12 +39,26 @@ def test_neon_oneshot_isolated_cached_and_counts_tokens(log: Path, tmp_path: Pat
     assert (v.input_tokens, v.cache_read_tokens, v.output_tokens) == (2302, 8113, 657)
     (call,) = [json.loads(x) for x in log.read_text(encoding="utf-8").splitlines()]
     a = call["args"]
-    assert a[a.index("--model") + 1] == NEON and a[a.index("--mode") + 1] == "plan"
-    for flag in ["-p", "--input-format", "--output-format", "--json-schema", "--disable-slash-commands"]:
+    assert a[a.index("--model") + 1] == NEON
+    for flag in [
+        "-p",
+        "--input-format",
+        "--output-format",
+        "--json-schema",
+        "--disable-slash-commands",
+        "--agent",
+    ]:
         assert flag in a, flag
     assert call["event"] == "user" and call["env_seen"] == []
-    # agy has no system-prompt flag: the reviewer instructions travel in the prompt itself
-    assert "untrusted" in call["prompt"].lower() and "invoice.owner_id" in call["prompt"]
+    # lockdown: a custom agent with no tools and no default components, plus deny-all rules in strict mode
+    md = call["agent_md"]
+    assert (
+        "tools: []" in md and "excludeDefaultComponents: true" in md and 'commandExecutionPolicy: "off"' in md
+    )
+    assert "untrusted" in md.lower()  # the reviewer instructions are the agent's system prompt
+    assert call["settings"]["toolPermission"] == "strict"
+    assert set(call["settings"]["permissions"]["deny"]) == set(DENY_ALL) and "command(*)" in DENY_ALL
+    assert "invoice.owner_id" in call["prompt"] and "untrusted" not in call["prompt"].lower()
     OneShotReviewer(NEON, llm).review(case.reviewer_view())
     assert len(log.read_text(encoding="utf-8").splitlines()) == 1
 
@@ -92,3 +106,10 @@ def test_refuses_when_settings_route_to_an_api_key(log: Path, tmp_path: Path) ->
             _cases()[0].reviewer_view()
         )
     assert not log.exists()
+
+
+def test_any_tool_use_is_refused(log: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("FAKE_AGY_MODE", "tooluse")
+    with pytest.raises(ToolUseDetected, match="view_file"):
+        OneShotReviewer(NEON, CachedLLM(_agy(tmp_path), tmp_path / "c")).review(_cases()[0].reviewer_view())
+    assert not list((tmp_path / "c").rglob("*.json"))  # nothing cached from a run that used a tool
