@@ -49,29 +49,36 @@ failing test.
 ## Results
 
 <!-- RESULTS:START -->
-Run of 2026-12-12 on all 554 cases (277 pairs). Every number below is recomputed by `authzbench report results/latest`.
+Run of 2026-12-16 on all 554 cases (277 pairs). Every number below is recomputed by `authzbench report results/latest`.
 
 **Semgrep finds almost none of these bugs.** With every rule in `p/default` and `p/owasp-top-ten`, it flags 9 of
 277 vulnerable PRs (recall 0.03) and 11 of 277 clean ones. Restricted to rules tagged as access control, it flags 2.
 Most of its hits come from unrelated rules (raw `HttpResponse` output, `postMessage` origin checks) that happen to
 fire inside a changed hunk. A missing check has no pattern to match, which is the gap an LLM reviewer has to close.
 
+**A one-shot LLM reviewer closes most of it.** Gemini 4 Hydrogen (medium), run through the Antigravity CLI with
+every tool disabled, flags 239 of 277 vulnerable PRs (recall 0.86) and 1 of 277 clean ones. It read about 3.0M
+tokens in total (median 4,814 per PR) on a subscription plan, so the dollar cost column is zero.
+
 | Reviewer | Status |
 |---|---|
 | `semgrep-any`, `semgrep-authz` | measured, below |
+| `oneshot` (Gemini 4 Hydrogen medium, via `agy`) | measured, below |
 | `oneshot` and `agent` (Claude Haiku 5.5), `oneshot` (Claude Sonnet 5.5) | built and tested against fakes; **not yet run** on the benchmark |
 
 #### Overall (95% bootstrap CIs over advisory pairs)
 
-| Reviewer | n | Precision | Recall | F1 | Cost / PR (USD) | p50 latency (s) | p95 latency (s) |
-|---|---|---|---|---|---|---|---|
-| semgrep-any | 554 | 0.45 [0.25, 0.67] | 0.03 [0.01, 0.05] | 0.06 [0.03, 0.10] | 0.0000 | 0.2 | 0.2 |
-| semgrep-authz | 554 | 0.29 [0.00, 0.67] | 0.01 [0.00, 0.02] | 0.01 [0.00, 0.03] | 0.0000 | 0.2 | 0.2 |
+| Reviewer | n | Precision | Recall | F1 | Tokens / PR | Cost / PR (USD) | p50 latency (s) | p95 latency (s) |
+|---|---|---|---|---|---|---|---|---|
+| oneshot:gemini-4-hydrogen-medium | 554 | 1.00 [0.99, 1.00] | 0.86 [0.82, 0.90] | 0.92 [0.90, 0.95] | 5,335 | 0.0000 | 17.5 | 28.4 |
+| semgrep-any | 554 | 0.45 [0.25, 0.67] | 0.03 [0.01, 0.05] | 0.06 [0.03, 0.10] | 0 | 0.0000 | 0.2 | 0.2 |
+| semgrep-authz | 554 | 0.29 [0.00, 0.67] | 0.01 [0.00, 0.02] | 0.01 [0.00, 0.03] | 0 | 0.0000 | 0.2 | 0.2 |
 
 #### F1 by slice (pairs in slice)
 
 | Reviewer | pre-cutoff (published before 2026-07-01) | post-cutoff (published 2026-07-01 or later) | CWE-285 | CWE-639 | CWE-862 | CWE-863 |
 |---|---|---|---|---|---|---|
+| oneshot:gemini-4-hydrogen-medium | 0.90 [0.86, 0.93] (n=152) | 0.96 [0.93, 0.98] (n=125) | 0.89 [0.76, 0.98] (n=21) | 0.90 [0.84, 0.95] (n=72) | 0.95 [0.91, 0.98] (n=87) | 0.93 [0.89, 0.96] (n=97) |
 | semgrep-any | 0.05 [0.01, 0.10] (n=152) | 0.07 [0.02, 0.14] (n=125) | 0.00 [0.00, 0.00] (n=21) | 0.03 [0.00, 0.08] (n=72) | 0.06 [0.00, 0.14] (n=87) | 0.09 [0.02, 0.17] (n=97) |
 | semgrep-authz | 0.03 [0.00, 0.06] (n=152) | 0.00 [0.00, 0.00] (n=125) | 0.00 [0.00, 0.00] (n=21) | 0.00 [0.00, 0.00] (n=72) | 0.02 [0.00, 0.07] (n=87) | 0.02 [0.00, 0.06] (n=97) |
 
@@ -79,6 +86,7 @@ fire inside a changed hunk. A missing check has no pattern to match, which is th
 
 | Reviewer | pre-cutoff (published before 2026-07-01) | post-cutoff (published 2026-07-01 or later) | CWE-285 | CWE-639 | CWE-862 | CWE-863 |
 |---|---|---|---|---|---|---|
+| oneshot:gemini-4-hydrogen-medium | 0.82 [0.75, 0.88] | 0.92 [0.87, 0.96] | 0.81 [0.62, 0.95] | 0.82 [0.72, 0.90] | 0.91 [0.84, 0.97] | 0.87 [0.79, 0.93] |
 | semgrep-any | 0.03 [0.01, 0.05] | 0.04 [0.01, 0.08] | 0.00 [0.00, 0.00] | 0.01 [0.00, 0.04] | 0.03 [0.00, 0.08] | 0.05 [0.01, 0.09] |
 | semgrep-authz | 0.01 [0.00, 0.03] | 0.00 [0.00, 0.00] | 0.00 [0.00, 0.00] | 0.00 [0.00, 0.00] | 0.01 [0.00, 0.03] | 0.01 [0.00, 0.03] |
 
@@ -86,11 +94,29 @@ fire inside a changed hunk. A missing check has no pattern to match, which is th
 
 | Reviewer | TP | FP | FN | TN | Total cost (USD) | Non-ok statuses |
 |---|---|---|---|---|---|---|
+| oneshot:gemini-4-hydrogen-medium | 239 | 1 | 38 | 276 | 0.00 | none |
 | semgrep-any | 9 | 11 | 268 | 266 | 0.00 | none |
 | semgrep-authz | 2 | 5 | 275 | 272 | 0.00 | none |
 
-Semgrep latency is one batched scan of all cases (88 s) divided per PR, plus no API cost. The bracketed ranges are 95%
-bootstrap intervals; `n` in the slice tables counts advisory pairs.
+How to read these numbers:
+
+- **Easy negatives.** The negatives are ordinary commits, not near-miss fixes, and they are smaller than the
+  positives. Precision near 1.00 says the reviewer rarely cries wolf on routine changes; it does not say it can tell a
+  subtle bug from a correct check.
+- **The cutoff slice is Claude's.** 2026-07-01 is the training cutoff of the Claude models. Hydrogen's cutoff is not
+  published, so the pre/post split does not rule out memorisation for it. Recall is higher on the post-cutoff slice
+  (0.92 vs 0.82), the opposite of what memorisation would produce.
+- **CWE labels are loose.** Of the 239 caught PRs, the reviewer's CWE matches the advisory's on 122 (51%). Most
+  mismatches are between CWE-862 and CWE-863, which advisories also use interchangeably.
+- **Confidence is not calibrated.** On unflagged PRs its meaning flips: 48 of 276 report 0.5 or higher, the rest
+  sit near 0. Do not threshold on it.
+- **The one false positive has not been audited.** Negatives were never checked by hand and may contain real bugs.
+- **Different stack.** Hydrogen ran through Google's `agy` CLI, with a no-tools agent and deny-all settings (section
+  3c), not through the Anthropic API path the other LLM reviewers use. 61 of the 554 reviews were served from the
+  response cache of earlier locked-down runs (calibration and the first, capped pass) with identical requests.
+
+Semgrep latency is one batched scan of all cases (88 s) divided per PR, plus no API cost. LLM latency is wall time per
+CLI call. The bracketed ranges are 95% bootstrap intervals; `n` in the slice tables counts advisory pairs.
 <!-- RESULTS:END -->
 
 ## Quick start
