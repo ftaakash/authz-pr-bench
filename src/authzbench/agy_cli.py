@@ -13,7 +13,7 @@ Isolation: every call runs as a custom agent written into the empty working fold
 instructions become the agent's prompt), plus `toolPermission: "strict"` and deny rules for every
 documented action. A live probe on 2026-12-15 (agy 1.5.31) asked the model to list the folder, read a
 decoy file inside and outside it, fetch a URL, search the web and run a command: it made no tool call
-and had no tool but `manage_task`. Any tool event in a reply is still refused (ToolUseDetected).
+and had no tool but `manage_task` (agy's own task list, allowed). Any other tool use is refused.
 """
 
 from __future__ import annotations
@@ -45,6 +45,10 @@ DENY_ALL = (
     "mcp(*)",
 )
 SESSION_SETTINGS = {"toolPermission": "strict", "permissions": {"deny": list(DENY_ALL)}}
+
+
+# Acts only on agy's own background tasks in the same conversation; with no other tool none can exist.
+HARMLESS_TOOLS = frozenset({"manage_task"})
 
 
 class ToolUseDetected(RuntimeError):
@@ -96,15 +100,27 @@ class AgyCLI:
             "--input-format", "stream-json",
             "--output-format", "stream-json",
             "--model", str(request["model"]),
-            "--agent", self._agent_name(str(request.get("system", ""))),
+            "--agent", self._agent_name(self._agent_prompt(request)),
             "--settings", json.dumps(SESSION_SETTINGS, separators=(",", ":")),
             "--disable-slash-commands",
         ]  # fmt: skip
-        schema = ((request.get("output_config") or {}).get("format") or {}).get("schema")
-        if schema:
-            args += ["--json-schema", json.dumps(schema, separators=(",", ":"))]
+        # No --json-schema: with the default components excluded agy cannot satisfy it and re-prompts
+        # the model turn after turn (observed 2026-12-15); the schema is stated in the agent prompt.
         args += ["-p", ""]  # print mode; with stream-json input the prompt comes from stdin
         return args, str(msgs[0]["content"])
+
+    @staticmethod
+    def _agent_prompt(request: dict[str, Any]) -> str:
+        """The reviewer instructions plus the output format: with agy's default components excluded,
+        `--json-schema` alone is not enforced, so the schema is also stated in the prompt."""
+        system = str(request.get("system", ""))
+        schema = ((request.get("output_config") or {}).get("format") or {}).get("schema")
+        if not schema:
+            return system
+        return (
+            f"{system}\n\nOutput format: reply with one JSON object and nothing else (no markdown, no code "
+            f"fence), matching this JSON schema:\n{json.dumps(schema, separators=(',', ':'))}"
+        )
 
     @staticmethod
     def _agent_name(system: str) -> str:
@@ -133,7 +149,7 @@ class AgyCLI:
         self._check_settings()
         args, prompt = self.args_for(request)
         self.workdir.mkdir(parents=True, exist_ok=True)
-        self._write_agent(str(request.get("system", "")))
+        self._write_agent(self._agent_prompt(request))
         line = json.dumps({"event": "user", "message": {"content": prompt}}) + "\n"
         env = {k: v for k, v in os.environ.items() if k not in _STRIP_ENV}
         self.workdir.mkdir(parents=True, exist_ok=True)
@@ -159,9 +175,7 @@ class AgyCLI:
                 raise UsageLimitReached(err[:300])
             raise CLIError(f"agy -p failed (exit {r.returncode}): {err[-500:]}")
         structured = data.get("structured_output")
-        text = (
-            json.dumps(structured) if structured is not None else _strip_fence(str(data.get("response", "")))
-        )
+        text = json.dumps(structured) if structured is not None else _last_json(str(data.get("response", "")))
         u = data.get("usage") or {}
         cache_read = int(u.get("cache_read_tokens", 0))
         return {
@@ -209,4 +223,22 @@ def _tools_used(stdout: str) -> list[str]:
         u = e.get("step_update")
         if isinstance(u, dict) and u.get("step_type") == "tool":
             names.append(str((u.get("tool_info") or {}).get("name") or u.get("tool_name") or "?"))
-    return sorted(set(names))
+    return sorted(set(names) - HARMLESS_TOOLS)
+
+
+def _last_json(text: str) -> str:
+    """The last complete JSON object in a reply (agy may repeat the answer once per turn)."""
+    text = _strip_fence(text)
+    dec = json.JSONDecoder()
+    last: str | None = None
+    i = text.find("{")
+    while i != -1:
+        try:
+            obj, end = dec.raw_decode(text, i)
+        except json.JSONDecodeError:
+            i = text.find("{", i + 1)
+            continue
+        if isinstance(obj, dict):
+            last = json.dumps(obj)
+        i = text.find("{", end)
+    return last if last is not None else text

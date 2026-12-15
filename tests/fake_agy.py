@@ -57,6 +57,19 @@ if mode == "quota":
         )
     )
     sys.exit(1)
+if mode == "manage_task":
+    print(
+        json.dumps(
+            {
+                "event": "step_update",
+                "step_update": {
+                    "step_type": "tool",
+                    "state": "DONE",
+                    "tool_info": {"name": "manage_task", "parameters": {"Action": "list"}},
+                },
+            }
+        )
+    )
 if mode == "tooluse":
     print(
         json.dumps(
@@ -90,7 +103,10 @@ res = {
     "num_turns": 1,
     "usage": usage,
 }
-if mode != "text_only":
+if mode == "repeated":
+    first = dict(out, confidence=0.2, flag=False)
+    res["response"] = json.dumps(first) + "\n" + json.dumps(out)
+elif mode != "text_only":
     res["structured_output"] = out
 if os.environ.get("FAKE_AGY_NESTED"):
     res = {
