@@ -34,8 +34,8 @@ It also ships the reviewer as a **GitHub Action** that comments on a PR with the
 failing test.
 
 > [!NOTE]
-> **v0.1, early results.** The Semgrep baseline is measured on the full dataset. The LLM reviewers are built and
-> tested against fakes; their benchmark rows are added once they have been run (see [Results](#results)).
+> **Early results.** Semgrep and one LLM reviewer (Gemini 4 Hydrogen, one-shot) are measured on the full dataset;
+> the Claude reviewers are built and tested against fakes and not yet run (see [Results](#results)).
 
 ## Why this exists
 
@@ -59,6 +59,16 @@ fire inside a changed hunk. A missing check has no pattern to match, which is th
 **A one-shot LLM reviewer closes most of it.** Gemini 4 Hydrogen (medium), run through the Antigravity CLI with
 every tool disabled, flags 239 of 277 vulnerable PRs (recall 0.86) and 1 of 277 clean ones. It read about 3.0M
 tokens in total (median 4,814 per PR) on a subscription plan, so the dollar cost column is zero.
+
+> [!TIP]
+> **Its only "false positive" was a real bug.** The one clean commit it flagged, open-webui
+> [`406251c`](https://github.com/open-webui/open-webui/commit/406251c2f358ffabce4d631c98c6f2c879feae5c), adds an
+> admin-set minimum interval for scheduled automations, but the helper that measures the interval treats any rule
+> containing the text `COUNT=1` (so also `COUNT=10` or `COUNT=100`) as one-shot and skips the check. A non-admin
+> could schedule runs more often than the admin allows. The reviewer named the exact line and wrote a failing test
+> for it. The bug shipped in v0.10.1 to v0.11.3 and was fixed upstream in v0.11.4
+> ([`438d9db`](https://github.com/open-webui/open-webui/commit/438d9db8db)), before this run; it is recorded as a
+> label error in [`data/errata.jsonl`](data/errata.jsonl), and the tables still count it against the reviewer.
 
 | Reviewer | Status |
 |---|---|
