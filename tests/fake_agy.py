@@ -19,7 +19,8 @@ if log:
         fh.write(json.dumps({"args": args, "prompt": prompt, "event": msg["event"], "env_seen": seen}) + "\n")
 
 model = args[args.index("--model") + 1] if "--model" in args else None
-print(json.dumps({"type": "init", "payload": {"cwd": os.getcwd(), "tools": [], "model": model}}))
+assert args[-2:] == ["-p", ""], "agy's -p takes a value: it must come last, with an empty prompt"
+print(json.dumps({"event": "init", "conversation_id": "c1", "init": {"model": model, "cwd": os.getcwd()}}))
 usage = {
     "input_tokens": 10415,
     "output_tokens": 657,
@@ -62,4 +63,10 @@ res = {
 }
 if mode != "text_only":
     res["structured_output"] = out
+if os.environ.get("FAKE_AGY_NESTED"):
+    res = {
+        "event": "result",
+        "conversation_id": "c1",
+        "result": {k: v for k, v in res.items() if k != "type"},
+    }
 print(json.dumps(res))

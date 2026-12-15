@@ -49,6 +49,12 @@ def test_neon_oneshot_isolated_cached_and_counts_tokens(log: Path, tmp_path: Pat
     assert len(log.read_text(encoding="utf-8").splitlines()) == 1
 
 
+def test_nested_result_event(log: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("FAKE_AGY_NESTED", "1")
+    v = OneShotReviewer(NEON, CachedLLM(_agy(tmp_path), tmp_path / "c")).review(_cases()[0].reviewer_view())
+    assert v.status == "ok" and v.flag and v.output_tokens == 657
+
+
 def test_fenced_text_answer_without_structured_output(
     log: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

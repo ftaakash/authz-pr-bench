@@ -74,7 +74,6 @@ class AgyCLI:
             raise ValueError("the agy backend cannot host custom tools; use the text agent")
         args = [
             *self.bin_cmd,
-            "-p",
             "--input-format", "stream-json",
             "--output-format", "stream-json",
             "--model", str(request["model"]),
@@ -84,6 +83,7 @@ class AgyCLI:
         schema = ((request.get("output_config") or {}).get("format") or {}).get("schema")
         if schema:
             args += ["--json-schema", json.dumps(schema, separators=(",", ":"))]
+        args += ["-p", ""]  # print mode; with stream-json input the prompt comes from stdin
         system = str(request.get("system", ""))
         prompt = (
             f"<instructions>\n{system}\n</instructions>\n\n{msgs[0]['content']}"
@@ -107,15 +107,9 @@ class AgyCLI:
             timeout=self.timeout,
             check=False,
         )
-        data: dict[str, Any] | None = None
-        for raw in reversed(r.stdout.decode("utf-8", "replace").strip().splitlines()):
-            try:
-                cand = json.loads(raw)
-            except json.JSONDecodeError:
-                continue
-            if isinstance(cand, dict) and (cand.get("type") == "result" or "status" in cand):
-                data = cand
-                break
+        stdout = r.stdout.decode("utf-8", "replace")
+        (self.workdir.parent / "agy-last-stdout.jsonl").write_text(stdout, encoding="utf-8", newline="\n")
+        data = _result_event(stdout)
         stderr = r.stderr.decode("utf-8", "replace")
         if data is None or data.get("status") != "SUCCESS":
             err = str((data or {}).get("error") or stderr)
@@ -140,3 +134,22 @@ class AgyCLI:
             "billing": "subscription",
             "cli": {k: data.get(k) for k in ("conversation_id", "duration_seconds", "num_turns")},
         }
+
+
+def _result_event(stdout: str) -> dict[str, Any] | None:
+    """The final result, flat (`{"type": "result", "status": ...}`) or nested like agy's real events
+    (`{"event": "result", "result": {...}}`)."""
+    for raw in reversed(stdout.strip().splitlines()):
+        try:
+            cand = json.loads(raw)
+        except json.JSONDecodeError:
+            continue
+        if not isinstance(cand, dict):
+            continue
+        kind = cand.get("event") or cand.get("type")
+        inner = cand.get(str(kind)) if kind else None
+        if kind == "result" and isinstance(inner, dict):
+            return {**{k: v for k, v in cand.items() if k != "result"}, **inner}
+        if kind == "result" or "status" in cand:
+            return cand
+    return None
